@@ -1,6 +1,5 @@
 import { JsPsych, JsPsychPlugin, ParameterType, TrialType } from "jspsych";
 import { pipeline } from "@huggingface/transformers";
-import { WaveFile } from "wavefile";
 
 import { version } from "../package.json";
 
@@ -86,12 +85,31 @@ const info = <const>{
     audio_url: {
       type: ParameterType.STRING,
     },
+    /** The full transcript text returned by Whisper.*/
+    transcript: {
+      type: ParameterType.STRING,
+    },
+    /** Word-level timestamps from Whisper. */
+    transcript_chunks: {
+      type: ParameterType.COMPLEX,
+    },
   },
   // prettier-ignore
   citations: '__CITATIONS__',
 };
 
 type Info = typeof info;
+
+// Loaded once on first use; subsequent trials reuse the cached model.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let _transcriber: any = null;
+
+async function getTranscriber() {
+  if (!_transcriber) {
+    _transcriber = await pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en");
+  }
+  return _transcriber;
+}
 
 /**
  * **plugin-voice-response**
@@ -114,8 +132,7 @@ class VoiceResponsePlugin implements JsPsychPlugin<Info> {
   private stop_event_handler;
   private data_available_handler;
   private recorded_data_chunks = [];
-  private arrayBuffer;
-  private data;
+  private data: Blob;
 
   constructor(private jsPsych: JsPsych) {}
 
@@ -199,14 +216,7 @@ class VoiceResponsePlugin implements JsPsychPlugin<Info> {
         this.load_resolver();
       });
       reader.readAsDataURL(data);
-      // loading the data
-      const fileReader = new FileReader();
-      // let arrayBuffer;
       this.data = data;
-      fileReader.onloadend = () => {
-        this.arrayBuffer = fileReader.result;
-      };
-      fileReader.readAsArrayBuffer(data);
     };
 
     this.start_event_handler = (e) => {
@@ -317,82 +327,43 @@ class VoiceResponsePlugin implements JsPsychPlugin<Info> {
   }
 }
 
-async function transcribe(audio_url, arrayBuffer, data) {
-  // huggingface
-  const transcriber = await pipeline(
-    "automatic-speech-recognition",
-    "Xenova/whisper-tiny.en"
-  );
-  // const output = await transcriber("https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/jfk.wav");
+async function transcribe(audioBlob: Blob, savedResult: Record<string, any>): Promise<void> {
+  console.log("[transcribe] starting — loading model if needed");
+  try {
+    const transcriber = await getTranscriber();
+    console.log("[transcribe] model ready — decoding audio");
 
-  async function dataURLtoArrayBuffer(audio_url) {
-    const response = await fetch(audio_url).then((x) => x.arrayBuffer());
-    const arrayBuffer = new Uint8Array(response);
+    // Decode and resample to 16kHz (Whisper's required sample rate) using AudioContext.
+    // decodeAudioData resamples to match the context's sampleRate.
+    const arrayBuffer = await audioBlob.arrayBuffer();
+    const audioContext = new AudioContext({ sampleRate: 16000 });
+    const decoded = await audioContext.decodeAudioData(arrayBuffer);
+    audioContext.close();
 
-    return arrayBuffer;
+    // Downmix stereo to mono
+    let audioData: Float32Array;
+    if (decoded.numberOfChannels > 1) {
+      const ch0 = decoded.getChannelData(0);
+      const ch1 = decoded.getChannelData(1);
+      audioData = new Float32Array(ch0.length);
+      const SCALING_FACTOR = Math.sqrt(2);
+      for (let i = 0; i < ch0.length; i++) {
+        audioData[i] = (SCALING_FACTOR * (ch0[i] + ch1[i])) / 2;
+      }
+    } else {
+      audioData = decoded.getChannelData(0);
+    }
+
+    console.log("[transcribe] running inference");
+    const output = await transcriber(audioData, { return_timestamps: "word" });
+    console.log("[transcribe] result:", output);
+
+    // Write result back into the stored trial data object (direct reference — no copy was made).
+    savedResult.transcript = (output as any).text;
+    savedResult.transcript_chunks = (output as any).chunks;
+  } catch (err) {
+    console.error("[transcribe] failed:", err);
   }
-
-  // dataURL way
-  // const wav = "https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/jfk.wav"
-  const wav = "http://localhost:8000/examples/audio-response-1747257891581.wav";
-  const dataArrayBuffer = await dataURLtoArrayBuffer(audio_url);
-
-  // AudioContext
-
-  // const setAudioFromRecording = async (data: Blob) => {
-
-  //       const fileReader = new FileReader();
-  //       fileReader.onloadend = async () => {
-  //           const audioCTX = new AudioContext({
-  //               sampleRate:  16000,  //determined by whisper-tiny, figure this out later
-  //           });
-  //           const arrayBuffer = fileReader.result as ArrayBuffer;
-  //           const decoded = await audioCTX.decodeAudioData(arrayBuffer);
-  //           setAudioData({
-  //               buffer: decoded,
-  //               url: blobUrl,
-  //               source: AudioSource.RECORDING,
-  //               mimeType: data.type,
-  //           });
-  //       };
-  //       fileReader.readAsArrayBuffer(data);
-  //   };
-
-  // let wav = new WaveFile(dataArrayBuffer);
-  // wav.toBitDepth('32f');
-  // wav.toSampleRate(16000);
-  // let audioData = wav.getSamples();
-
-  // if (Array.isArray(audioData)) {
-  //   if (audioData.length > 1) {
-  //     const SCALING_FACTOR = Math.sqrt(2);
-
-  //     // Merge channels (into first channel to save memory)
-  //     for (let i = 0; i < audioData[0].length; ++i) {
-  //       audioData[0][i] = SCALING_FACTOR * (audioData[0][i] + audioData[1][i]) / 2;
-  //     }
-  //   }
-
-  //   // Select first channel
-  //   audioData = audioData[0];
-  // }
-
-  // const count = dataArrayBuffer.byteLength / 4;
-  // const audioArray = new Float32Array(dataArrayBuffer, 0, count);
-
-  // data way
-  // const dataAudioArray = new Float32Array(data, 0, count);
-
-  // const end = audioArray.length - (audioArray.length % 4);
-  // const trimmedAudioArray = new Float32Array(audioArray.slice(0, end));
-
-  // console.log(dataArrayBuffer)
-  // console.log(audioArray)
-  // console.log(data)
-  const output = await transcriber(wav, { return_timestamps: "word" });
-  // const output = await transcriber(dataAudioArray);
-
-  console.log(output);
 }
 
 export default VoiceResponsePlugin;

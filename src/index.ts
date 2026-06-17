@@ -321,9 +321,10 @@ class VoiceResponsePlugin implements JsPsychPlugin<Info> {
       URL.revokeObjectURL(this.audio_url);
     }
 
+    await transcribe(this.data, trial_data);
+
     // move on to the next trial
     this.jsPsych.finishTrial(trial_data);
-    transcribe(trial_data.audio_url, this.arrayBuffer, this.data);
   }
 }
 

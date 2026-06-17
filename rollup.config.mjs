@@ -10,10 +10,15 @@ function onwarn(warning, warn) {
 }
 
 const newConfig = makeRollupConfig("jsPsychPluginVoiceResponse").map((config) => {
-  // Find the IIFE config with target: "es2015"
-  if (Array.isArray(config.plugins) && config.output?.file?.endsWith(".browser.min.js")) {
-    const updatedPlugins = config.plugins.map((plugin) => {
-      // Find esbuild and replace it with target: "es2020"
+  const isBrowserBuild =
+    config.output?.file?.endsWith(".browser.js") ||
+    config.output?.file?.endsWith(".browser.min.js");
+
+  let updatedConfig = isBrowserBuild ? { ...config, onwarn } : config;
+
+  // Replace esbuild target in minified build: es2015 can't handle modern transformers syntax
+  if (Array.isArray(updatedConfig.plugins) && updatedConfig.output?.file?.endsWith(".browser.min.js")) {
+    const updatedPlugins = updatedConfig.plugins.map((plugin) => {
       if (plugin.name === "esbuild") {
         return esbuild({
           loaders: { ".json": "json" },
@@ -23,9 +28,10 @@ const newConfig = makeRollupConfig("jsPsychPluginVoiceResponse").map((config) =>
       }
       return plugin;
     });
-    return { ...config, plugins: updatedPlugins };
+    updatedConfig = { ...updatedConfig, plugins: updatedPlugins };
   }
-  return config;
+
+  return updatedConfig;
 });
 
 export default newConfig;

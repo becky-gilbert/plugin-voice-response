@@ -295,7 +295,7 @@ class VoiceResponsePlugin implements JsPsychPlugin<Info> {
     // audio.src =
   }
 
-  private endTrial(display_element, trial) {
+  private async endTrial(display_element, trial) {
     // clear recordering event handler
 
     this.recorder.removeEventListener(

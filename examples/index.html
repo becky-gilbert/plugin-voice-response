@@ -3,8 +3,10 @@
   <head>
     <title>jsPsychPluginVoiceResponse Example</title>
     <script src="https://unpkg.com/jspsych"></script>
-    <!-- Load the published plugin package here, e.g. -->
+    <!-- Load the published plugin packages here -->
     <script src="https://unpkg.com/@jspsych/plugin-initialize-microphone@2.1.0"></script>
+    <script src="https://unpkg.com/@jspsych/plugin-html-button-response@2.1.0"></script>
+    <!-- Load the local voice response plugin file -->
     <script src="../dist/index.browser.js"></script>
     <link rel="stylesheet" href="https://unpkg.com/jspsych/css/jspsych.css" />
   </head>
@@ -21,13 +23,20 @@
       type: jsPsychInitializeMicrophone,
     };
 
+    const start = {
+      type: jsPsychHtmlButtonResponse,
+      stimulus: "Recording will begin when you press start.",
+      choices: ["Start"]
+    };
+
     const trial = {
       type: jsPsychPluginVoiceResponse,
       stimulus: "Say something!",
       allow_playback: true,
+      save_audio_url: false,
       // local_download: true,
     };
 
-    jsPsych.run([init_mic, trial]);
+    jsPsych.run([init_mic, start, trial]);
   </script>
 </html>

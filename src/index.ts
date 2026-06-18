@@ -32,6 +32,21 @@ const info = <const>{
       type: ParameterType.STRING,
       default: "Continue",
     },
+    /** Whether to show a pause/resume button during recording. Most useful when recording_duration is null. */
+    show_pause_button: {
+      type: ParameterType.BOOL,
+      default: false,
+    },
+    /** The label for the pause button when the recording is active. */
+    pause_button_label: {
+      type: ParameterType.STRING,
+      default: "Pause",
+    },
+    /** The label for the pause button when the recording is paused. */
+    resume_button_label: {
+      type: ParameterType.STRING,
+      default: "Resume",
+    },
     /** The label for the record again button enabled when `allow_playback: true`.
      */
     record_again_button_label: {
@@ -159,6 +174,10 @@ class VoiceResponsePlugin implements JsPsychPlugin<Info> {
       html += `<p><button class="jspsych-btn" id="finish-trial">${trial.done_button_label}</button></p>`;
     }
 
+    if (trial.show_pause_button) {
+      html += `<p><button class="jspsych-btn" id="pause-recording">${trial.pause_button_label}</button></p>`;
+    }
+
     display_element.innerHTML = html;
   }
 
@@ -184,6 +203,21 @@ class VoiceResponsePlugin implements JsPsychPlugin<Info> {
             this.endTrial(display_element, trial);
           }
         });
+      });
+    }
+  }
+
+  private addPauseButtonEvent(display_element, trial) {
+    const btn = display_element.querySelector("#pause-recording");
+    if (btn) {
+      btn.addEventListener("click", () => {
+        if (this.recorder.state === "recording") {
+          this.recorder.pause();
+          btn.textContent = trial.resume_button_label;
+        } else if (this.recorder.state === "paused") {
+          this.recorder.resume();
+          btn.textContent = trial.pause_button_label;
+        }
       });
     }
   }
@@ -226,6 +260,7 @@ class VoiceResponsePlugin implements JsPsychPlugin<Info> {
       this.recorder_start_time = e.timeStamp;
       this.showDisplay(display_element, trial);
       this.addButtonEvent(display_element, trial);
+      this.addPauseButtonEvent(display_element, trial);
 
       // setup timer for hiding the stimulus
       if (trial.stimulus_duration !== null) {
@@ -356,7 +391,10 @@ async function transcribe(audioBlob: Blob, savedResult: Record<string, any>): Pr
     }
 
     console.log("[transcribe] running inference");
-    const output = await transcriber(audioData, { return_timestamps: "word" });
+    const output = await transcriber(audioData, {
+      return_timestamps: "word",
+      no_repeat_ngram_size: 3,
+    });
     console.log("[transcribe] result:", output);
 
     // Write result back into the stored trial data object (direct reference — no copy was made).

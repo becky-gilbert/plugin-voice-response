@@ -35,6 +35,10 @@
       allow_playback: true,
       save_audio_url: false,
       // local_download: true,
+      recording_duration: null,
+      show_pause_button: true,
+      pause_button_label: "Pause",
+      resume_button_label: "Resume"
     };
 
     jsPsych.run([init_mic, start, trial]);
